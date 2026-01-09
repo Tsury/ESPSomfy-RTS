@@ -5,24 +5,7 @@ var _rooms = [{ roomId: 0, name: 'Home' }];
 
 var errors = [
     { code: -10, desc: "Pin setting in use for Transceiver.  Output pins cannot be re-used." },
-    { code: -11, desc: "Pin setting in use for Ethernet Adapter.  Output pins cannot be re-used." },
-    { code: -12, desc: "Pin setting in use on another motor.  Output pins cannot be re-used." },
-    { code: -21, desc: "Git Update: Flash write failed." },
-    { code: -22, desc: "Git Update: Flash erase failed." },
-    { code: -23, desc: "Git Update: Flash read failed." },
-    { code: -24, desc: "Git Update: Not enough space." },
-    { code: -25, desc: "Git Update: Invalid file size given." },
-    { code: -26, desc: "Git Update: Stream read timeout." },
-    { code: -27, desc: "Git Update: MD5 check failed." },
-    { code: -28, desc: "Git Update: Wrong Magic Byte." },
-    { code: -29, desc: "Git Update: Could not activate firmware." },
-    { code: -30, desc: "Git Update: Partition could not be found." },
-    { code: -31, desc: "Git Update: Bad Argument." },
-    { code: -32, desc: "Git Update: Aborted." },
-    { code: -40, desc: "Git Download: Http Error." },
-    { code: -41, desc: "Git Download: Buffer Allocation Error." },
-    { code: -42, desc: "Git Download: Download Connection Error." },
-    { code: -43, desc: 'Git Download: Timeout Error.' }
+    { code: -12, desc: "Pin setting in use on another motor.  Output pins cannot be re-used." }
 ]
 document.oncontextmenu = (event) => {
     if (event.target && event.target.tagName.toLowerCase() === 'input' && (event.target.type.toLowerCase() === 'text' || event.target.type.toLowerCase() === 'password'))
@@ -494,9 +477,6 @@ async function initSockets() {
                         case 'memStatus':
                             firmware.procMemoryStatus(msg);
                             break;
-                        case 'updateProgress':
-                            firmware.procUpdateProgress(msg);
-                            break;
                         case 'fwStatus':
                             firmware.procFwStatus(msg);
                             break;
@@ -521,9 +501,6 @@ async function initSockets() {
                         case 'shadeRemoved':
                             break;
                         case 'shadeAdded':
-                            break;
-                        case 'ethernet':
-                            wifi.procEthernet(msg);
                             break;
                         case 'wifiStrength':
                             wifi.procWifiStrength(msg);
@@ -577,7 +554,6 @@ async function initSockets() {
         };
         socket.onclose = (evt) => {
             wifi.procWifiStrength({ ssid: '', channel: -1, strength: -100 });
-            wifi.procEthernet({ connected: false, speed: 0, fullduplex: false });
             if (document.getElementsByClassName('socket-wait').length === 0)
                 ui.waitMessage(document.getElementById('divContainer')).classList.add('socket-wait');
             if (evt.wasClean) {
@@ -1416,6 +1392,9 @@ class General {
                 document.getElementById('spanFwVersion').innerText = settings.fwVersion;
                 document.getElementById('spanHwVersion').innerText = settings.chipModel.length > 0 ? '-' + settings.chipModel : '';
                 document.getElementById('divContainer').setAttribute('data-chipmodel', settings.chipModel);
+                if(typeof settings.ssdpBroadcast !== 'undefined') {
+                    document.getElementById('divSsdpBroadcast').style.display = '';
+                }
                 somfy.initPins();
                 general.setAppVersion();
                 ui.toElement(pnl, { general: settings });
@@ -1602,67 +1581,13 @@ class General {
 var general = new General();
 class Wifi {
     initialized = false;
-    ethBoardTypes = [{ val: 0, label: 'Custom Config' },
-    { val: 7, label: 'EST-PoE-32 - Everything Smart', clk: 3, ct: 0, addr: 0, pwr: 12, mdc: 23, mdio: 18 },
-    { val: 3, label: 'ESP32-EVB - Olimex', clk: 0, ct: 0, addr: 0, pwr: -1, mdc: 23, mdio: 18 },
-    { val: 2, label: 'ESP32-POE - Olimex', clk: 3, ct: 0, addr: 0, pwr: 12, mdc: 23, mdio: 18 },
-    { val: 4, label: 'T-Internet POE - LILYGO', clk: 3, ct: 0, addr: 0, pwr: 16, mdc: 23, mdio: 18 },
-    { val: 5, label: 'wESP32 v7+ - Silicognition', clk: 0, ct: 2, addr: 0, pwr: -1, mdc: 16, mdio: 17 },
-    { val: 6, label: 'wESP32 < v7 - Silicognition', clk: 0, ct: 0, addr: 0, pwr: -1, mdc: 16, mdio: 17 },
-    { val: 1, label: 'WT32-ETH01 - Wireless Tag', clk: 0, ct: 0, addr: 1, pwr: 16, mdc: 23, mdio: 18 }
-    ];
-    ethClockModes = [{ val: 0, label: 'GPIO0 IN' }, { val: 1, label: 'GPIO0 OUT' }, { val: 2, label: 'GPIO16 OUT' }, { val: 3, label: 'GPIO17 OUT' }];
-    ethPhyTypes = [{ val: 0, label: 'LAN8720' }, { val: 1, label: 'TLK110' }, { val: 2, label: 'RTL8201' }, { val: 3, label: 'DP83848' }, { val: 4, label: 'DM9051' }, { val: 5, label: 'KZ8081' }];
     init() {
         document.getElementById("divNetworkStrength").innerHTML = this.displaySignal(-100);
         if (this.initialized) return;
-        let addr = [];
-        this.loadETHDropdown(document.getElementById('selETHClkMode'), this.ethClockModes);
-        this.loadETHDropdown(document.getElementById('selETHPhyType'), this.ethPhyTypes);
-        this.loadETHDropdown(document.getElementById('selETHBoardType'), this.ethBoardTypes);
-        for (let i = 0; i < 32; i++) addr.push({ val: i, label: `PHY ${i}` });
-        this.loadETHDropdown(document.getElementById('selETHAddress'), addr);
-        this.loadETHPins(document.getElementById('selETHPWRPin'), 'power');
-        this.loadETHPins(document.getElementById('selETHMDCPin'), 'mdc', 23);
-        this.loadETHPins(document.getElementById('selETHMDIOPin'), 'mdio', 18);
         ui.toElement(document.getElementById('divNetAdapter'), {
-            wifi: {ssid:'', passphrase:''},
-            ethernet: { boardType: 1, wirelessFallback: false, dhcp: true, dns1: '', dns2: '', ip: '', gateway: '' }
+            wifi: {ssid:'', passphrase:''}
         });
-        this.onETHBoardTypeChanged(document.getElementById('selETHBoardType'));
         this.initialized = true;
-    }
-    loadETHPins(sel, type, selected) {
-        let arr = [];
-        switch (type) {
-            case 'power':
-                arr.push({ val: -1, label: 'None' });
-                break;
-        }
-        for (let i = 0; i < 36; i++) {
-            arr.push({ val: i, label: `GPIO ${i}` });
-        }
-        this.loadETHDropdown(sel, arr, selected);
-    }
-    loadETHDropdown(sel, arr, selected) {
-        while (sel.firstChild) sel.removeChild(sel.firstChild);
-        for (let i = 0; i < arr.length; i++) {
-            let elem = arr[i];
-            sel.options[sel.options.length] = new Option(elem.label, elem.val, elem.val === selected, elem.val === selected);
-        }
-    }
-    onETHBoardTypeChanged(sel) {
-        let type = this.ethBoardTypes.find(elem => parseInt(sel.value, 10) === elem.val);
-        if (typeof type !== 'undefined') {
-            // Change the values to represent what the board type says.
-            if(typeof type.ct !== 'undefined') document.getElementById('selETHPhyType').value = type.ct;
-            if (typeof type.clk !== 'undefined') document.getElementById('selETHClkMode').value = type.clk;
-            if (typeof type.addr !== 'undefined') document.getElementById('selETHAddress').value = type.addr;
-            if (typeof type.pwr !== 'undefined') document.getElementById('selETHPWRPin').value = type.pwr;
-            if (typeof type.mdc !== 'undefined') document.getElementById('selETHMDCPin').value = type.mdc;
-            if (typeof type.mdio !== 'undefined') document.getElementById('selETHMDIOPin').value = type.mdio;
-            document.getElementById('divETHSettings').style.display = type.val === 0 ? '' : 'none';
-        }
     }
     onDHCPClicked(cb) { document.getElementById('divStaticIP').style.display = cb.checked ? 'none' : ''; }
     loadNetwork() {
@@ -1673,40 +1598,13 @@ class Wifi {
                 ui.serviceError(err);
             }
             else {
-                document.getElementById('cbHardwired').checked = settings.connType >= 2;
-                document.getElementById('cbFallbackWireless').checked = settings.connType === 3;
                 ui.toElement(pnl, settings);
-                /*
-                if (settings.connType >= 2) {
-                    document.getElementById('divWiFiMode').style.display = 'none';
-                    document.getElementById('divEthernetMode').style.display = '';
-                    document.getElementById('divRoaming').style.display = 'none';
-                    document.getElementById('divFallbackWireless').style.display = 'inline-block';
-                }
-                else {
-                    document.getElementById('divWiFiMode').style.display = '';
-                    document.getElementById('divEthernetMode').style.display = 'none';
-                    document.getElementById('divFallbackWireless').style.display = 'none';
-                    document.getElementById('divRoaming').style.display = 'inline-block';
-                }
-                */
-                ui.toElement(document.getElementById('divDHCP'), settings);
-                document.getElementById('divETHSettings').style.display = settings.ethernet.boardType === 0 ? '' : 'none';
                 document.getElementById('divStaticIP').style.display = settings.ip.dhcp ? 'none' : '';
                 document.getElementById('spanCurrentIP').innerHTML = settings.ip.ip;
-                this.useEthernetClicked();
                 this.hiddenSSIDClicked();
             }
         });
 
-    }
-    useEthernetClicked() {
-        let useEthernet = document.getElementById('cbHardwired').checked;
-        document.getElementById('divWiFiMode').style.display = useEthernet ? 'none' : '';
-        document.getElementById('divEthernetMode').style.display = useEthernet ? '' : 'none';
-        document.getElementById('divFallbackWireless').style.display = useEthernet ? 'inline-block' : 'none';
-        document.getElementById('divRoaming').style.display = useEthernet ? 'none' : 'inline-block';
-        document.getElementById('divHiddenSSID').style.display = useEthernet ? 'none' : 'inline-block';
     }
     hiddenSSIDClicked() {
         let hidden = document.getElementById('cbHiddenSSID').checked;
@@ -1828,41 +1726,9 @@ class Wifi {
     saveNetwork() {
         let pnl = document.getElementById('divNetAdapter');
         let obj = ui.fromElement(pnl);
-        obj.connType = obj.ethernet.hardwired ? (obj.ethernet.wirelessFallback ? 3 : 2) : 1;
+        obj.connType = 1;
         console.log(obj);
-        if (obj.connType >= 2) {
-            let boardType = this.ethBoardTypes.find(elem => obj.ethernet.boardType === elem.val);
-            let phyType = this.ethPhyTypes.find(elem => obj.ethernet.phyType === elem.val);
-            let clkMode = this.ethClockModes.find(elem => obj.ethernet.CLKMode === elem.val);
-            let div = document.createElement('div');
-            let html = `<div id="divLanSettings" class="inst-overlay">`;
-            html += '<div style="width:100%;color:red;text-align:center;font-weight:bold;"><span style="padding:10px;display:inline-block;width:100%;border-radius:5px;border-top-right-radius:17px;border-top-left-radius:17px;background:white;">BEWARE ... WARNING ... DANGER<span></div>';
-            html += '<p style="font-size:14px;">Incorrect Ethernet settings can damage your ESP32.  Please verify the settings below and ensure they match the manufacturer spec sheet.</p>';
-            html += '<p style="font-size:14px;margin-bottom:0px;">If you are unsure do not press the Red button and press the Green button.  If any of the settings are incorrect please use the Custom Board type and set them to the correct values.';
-            html += '<hr/><div>';
-            html += `<div class="eth-setting-line"><label>Board Type</label><span>${boardType.label} [${boardType.val}]</span></div>`;
-            html += `<div class="eth-setting-line"><label>PHY Chip Type</label><span>${phyType.label} [${phyType.val}]</span></div>`;
-            html += `<div class="eth-setting-line"><label>PHY Address</label><span>${obj.ethernet.phyAddress}</span ></div >`;
-            html += `<div class="eth-setting-line"><label>Clock Mode</label><span>${clkMode.label} [${clkMode.val}]</span></div >`;
-            html += `<div class="eth-setting-line"><label>Power Pin</label><span>${obj.ethernet.PWRPin === -1 ? 'None' : obj.ethernet.PWRPin}</span></div>`;
-            html += `<div class="eth-setting-line"><label>MDC Pin</label><span>${obj.ethernet.MDCPin}</span></div>`;
-            html += `<div class="eth-setting-line"><label>MDIO Pin</label><span>${obj.ethernet.MDIOPin}</span></div>`;
-            html += '</div>';
-            html += `<div class="button-container">`;
-            html += `<button id="btnSaveEthernet" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;background:orangered;">Save Ethernet Settings</button>`;
-            html += `<button id="btnCancel" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;background:lawngreen;color:gray" onclick="document.getElementById('divLanSettings').remove();">Cancel</button>`;
-            html += `</div><form>`;
-            div.innerHTML = html;
-            document.getElementById('divContainer').appendChild(div);
-            div.querySelector('#btnSaveEthernet').addEventListener('click', (el, event) => {
-                console.log(obj);
-                this.sendNetworkSettings(obj);
-                setTimeout(() => { div.remove(); }, 1);
-            });
-        }
-        else {
-            this.sendNetworkSettings(obj);
-        }
+        this.sendNetworkSettings(obj);
     }
     sendNetworkSettings(obj) {
         putJSONSync('/setNetwork', obj, (err, response) => {
@@ -1909,13 +1775,6 @@ class Wifi {
             elWave.classList.add(cssClass);
         }
         document.getElementById('spanNetworkStrength').innerHTML = isNaN(strength.strength) || strength.strength <= -100 ? '----' : strength.strength;
-    }
-    procEthernet(ethernet) {
-        console.log(ethernet);
-        document.getElementById('divEthernetStatus').style.display = ethernet.connected ? '' : 'none';
-        document.getElementById('divWiFiStrength').style.display = ethernet.connected ? 'none' : '';
-        document.getElementById('spanEthernetStatus').innerHTML = ethernet.connected ? 'Connected' : 'Disconnected';
-        document.getElementById('spanEthernetSpeed').innerHTML = !ethernet.connected ? '--------' : `${ethernet.speed}Mbps ${ethernet.fullduplex ? 'Full-duplex' : 'Half-duplex'}`;
     }
 }
 var wifi = new Wifi();
@@ -3628,9 +3487,11 @@ class Somfy {
             html += '<li>Open the garage door motor memory per instructions for your motor.</li>';
             html += '<li>Once the memory is opened, press the prog button below</li>';
             html += '<li>For single button control ESPSomfy RTS will send a toggle command but for a 3 button control it will send a prog command.</li>';
+            html += '<li>The 3-SECS PROG button is for recovery only. Use it if you need to re-pair a physical remote that has lost its connection, using ESPSomfy as the master.</li>';
             html += '</ul>';
             html += `<div class="button-container">`;
             html += `<button id="btnSendPairing" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;">Prog</button>`;
+            html += `<button id="btnSendPairing3s" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;">3-SECS PROG</button>`;
             html += `<button id="btnMarkPaired" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;" onclick="somfy.setPaired(${shadeId}, true);">Door Paired</button>`;
             html += `<button id="btnStopPairing" type="button" style="padding-left:20px;padding-right:20px;display:inline-block" >Close</button>`;
             html += `</div>`;
@@ -3644,9 +3505,11 @@ class Somfy {
             html += '<li>The shade should jog again indicating that the shade is paired. NOTE: On some motors you may need to press and hold the Prog button.</li>';
             html += '<li>If the shade jogs, you can press the shade paired button.</li>';
             html += '<li>If the shade does not jog, try pressing the prog button again.</li>';
+            html += '<li>The 3-SECS PROG button is for recovery only. Use it if you need to re-pair a physical remote that has lost its connection, using ESPSomfy as the master.</li>';
             html += '</ul>';
             html += `<div class="button-container">`;
             html += `<button id="btnSendPairing" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;">Prog</button>`;
+            html += `<button id="btnSendPairing3s" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;">3-SECS PROG</button>`;
             html += `<button id="btnMarkPaired" type="button" style="padding-left:20px;padding-right:20px;display:inline-block;" onclick="somfy.setPaired(${shadeId}, true);">Shade Paired</button>`;
             html += `<button id="btnStopPairing" type="button" style="padding-left:20px;padding-right:20px;display:inline-block" >Close</button>`;
             html += `</div>`;
@@ -3686,6 +3549,15 @@ class Somfy {
             console.log('touchstart');
             somfy.sendCommand(shadeId, 'prog', null, (err, shade) => { fnRepeatProg(err, shade); });
         }, true);
+        let btn3s = document.getElementById('btnSendPairing3s');
+        if(btn3s) {
+             btn3s.addEventListener('click', (event) => {
+                console.log('3-SECS PROG click');
+                somfy.sendCommand(shadeId, 'prog', 22, (err, shade) => { 
+                    if(err) console.error(err);
+                });
+            });
+        }
         return div;
     }
     unpairShade(shadeId) {
@@ -4343,7 +4215,7 @@ class Firmware {
         let div = this.createFileUploader('/restore');
         let inst = div.querySelector('div[id=divInstText]');
         let html = '<div style="font-size:14px;">Select a backup file that you would like to restore and the options you would like to restore then press the Upload File button.</div><hr />';
-        html += `<div style="font-size:14px;">Restoring network settings from a different board than the original will ignore Ethernet chip settings. Security, MQTT and WiFi connection information will also not be restored since backup files do not contain passwords.</div><hr/>`;
+        html += `<div style="font-size:14px;">Security, MQTT and WiFi connection information will not be restored since backup files do not contain passwords.</div><hr/>`;
         html += '<div style="font-size:14px;margin-bottom:27px;text-align:left;margin-left:70px;">';
         html += `<div class="field-group" style="vertical-align:middle;width:auto;"><input id="cbRestoreShades" type="checkbox" data-bind="shades" style="display:inline-block;" checked="true" /><label for="cbRestoreShades" style="display:inline-block;cursor:pointer;color:white;">Restore Shades and Groups</label></div>`;
         html += `<div class="field-group" style="vertical-align:middle;width:auto;"><input id="cbRestoreRepeaters" type="checkbox" data-bind="repeaters" style="display:inline-block;" /><label for="cbRestoreRepeaters" style="display:inline-block;cursor:pointer;color:white;">Restore Repeaters</label></div>`;
@@ -4392,265 +4264,9 @@ class Firmware {
     procFwStatus(rel) {
         console.log(rel);
         let div = document.getElementById('divFirmwareUpdate');
-        if (rel.available && rel.status === 0 && rel.checkForUpdate !== false) {
-            div.style.color = 'black';
-            div.innerHTML = `<span>Firmware ${rel.fwVersion.name} Installed<span><span style="color:red"> ${rel.latest.name} Available</span>`;
-        }
-        else {
-            switch (rel.status) {
-                case 2: // Awaiting update.
-                    div.style.color = 'red';
-                    div.innerHTML = `Preparing firmware update`;
-                    break;
-                case 3: // Updating -- this will be set by the update progress.
-                    break;
-                case 4: // Complete
-                    if (rel.error !== 0) {
-                        div.style.color = 'red';
-                        let e = errors.find(x => x.code === rel.error) || { code: rel.error, desc: 'Unspecified error' };
-                        let inst = document.getElementById('divGitInstall');
-                        if (inst) {
-                            inst.remove();
-                            ui.errorMessage(e.desc);
-                        }
-                        div.innerHTML = e.desc;
-                    }
-                    else {
-                        div.innerHTML = `Firmware update complete`;
-                        // Throw up a wait message this will be cleared on the reload.
-                        ui.waitMessage(document.getElementById('divContainer'));
-                    }
-                    break;
-                case 5:
-                    div.style.color = 'red';
-                    div.innerHTML = `Cancelling firmware update`;
-                    break;
-                case 6:
-                    div.style.color = 'red';
-                    div.innerHTML = `Firmware update cancelled`;
-                    break;
-
-                default:
-                    div.style.color = 'black';
-                    div.innerHTML = `Firmware ${rel.fwVersion.name} Installed`;
-                    break;
-            }
-        }
+        div.style.color = 'black';
+        div.innerHTML = `<span>Firmware ${rel.fwVersion.name} Installed<span>`;
         div.style.display = '';
-    }
-    procUpdateProgress(prog) {
-        let pct = Math.round((prog.loaded / prog.total) * 100);
-        let file = prog.part === 100 ? 'Application' : 'Firmware';
-        let div = document.getElementById('divFirmwareUpdate');
-        if (div) {
-            div.style.color = 'red';
-            div.innerHTML = `Updating ${file} to ${prog.ver} ${pct}%`;
-        }
-        general.reloadApp = true;
-        let git = document.getElementById('divGitInstall');
-        if (git) {
-            // Update the status on the client that started the install.
-            if (pct >= 100 && prog.part === 100) git.remove();
-            else {
-                if (prog.part === 100) {
-                    document.getElementById('btnCancelUpdate').style.display = 'none';
-                }
-                let p = prog.part === 100 ? document.getElementById('progApplicationDownload') : document.getElementById('progFirmwareDownload');
-                if (p) {
-                    p.style.setProperty('--progress', `${pct}%`);
-                    p.setAttribute('data-progress', `${pct}%`);
-                }
-            }
-        }
-
-    }
-    async installGitRelease(div) {
-        if (!this.isMobile()) {
-            console.log('Starting backup');
-            try {
-                await firmware.backup();
-                console.log('Backup Complete');
-            }
-            catch (err) {
-                ui.serviceError(el, err);
-                return;
-            }
-        }
-
-        let obj = ui.fromElement(div);
-        console.log(obj);
-        putJSONSync(`/downloadFirmware?ver=${obj.version}`, {}, (err, ver) => {
-            if (err) ui.serviceError(err);
-            else {
-                general.reloadApp = true;
-                // Change the display and allow the percentage to be shown when the socket emits the progress.
-                let html = `<div>Installing ${ver.name}</div><div style="font-size:.7em;margin-top:4px;">Please wait as the files are downloaded and installed.  Once the application update process starts you may no longer cancel the update as this will corrupt the downloaded files.</div>`;
-                html += `<div class="progress-bar" id="progFirmwareDownload" style="--progress:0%;margin-top:10px;text-align:center;"></div>`;
-                html += `<label for="progFirmwareDownload" style="font-size:10pt;">Firmware Install Progress</label>`;
-                html += `<div class="progress-bar" id="progApplicationDownload" style="--progress:0%;margin-top:10px;text-align:center;"></div>`;
-                html += `<label for="progFirmwareDownload" style="font-size:10pt;">Application Install Progress</label>`;
-                html += `<hr></hr><div class="button-container" style="text-align:center;">`;
-                html += `<button id="btnCancelUpdate" type="button" style="width:40%;padding-left:20px;padding-right:20px;display:inline-block;" onclick="firmware.cancelInstallGit(document.getElementById('divGitInstall'));">Cancel</button>`;
-                html += `</div>`;
-                div.innerHTML = html;
-            }
-        });
-    }
-    cancelInstallGit(div) {
-        putJSONSync(`/cancelFirmware`, {}, (err, ver) => {
-            if (err) ui.serviceError(err);
-            else console.log(ver);
-            div.remove();
-        });
-    }
-    updateGithub() {
-        getJSONSync('/getReleases', (err, rel) => {
-            if (err) ui.serviceError(err);
-            else {
-                console.log(rel);
-                let div = document.createElement('div');
-                let chip = document.getElementById('divContainer').getAttribute('data-chipmodel');
-                div.setAttribute('id', 'divGitInstall')
-                div.setAttribute('class', 'inst-overlay');
-                div.style.width = '100%';
-                div.style.alignContent = 'center';
-                // Sort the releases so that the pre-releases are at the bottom.
-                rel.releases.sort((a, b) => a.preRelease === b.preRelease && b.draft === a.draft ? 0 : a.preRelease ? 1 : -1);
-
-                let html = `<div>Select a version from the repository to install using the dropdown below.  Then press the update button to install that version.</div><div style="font-size:.7em;margin-top:4px;">Select Main to install the most recent alpha version from the repository.</div>`;
-                html += `<div id="divPrereleaseWarning" style="display:none;width:100%;color:red;text-align:center;font-weight:bold;"><span style="margin-top:7px;width:100%;padding:3px;display:inline-block;border-radius:5px;background:white;">WARNING<span><hr style="margin:0px" /><div style="font-size:.7em;padding-left:1em;padding-right:1em;color:black;font-weight:normal;">You have selected a pre-released beta version that has not been fully tested or published for general use.</div></div>`;
-                html += `<div class="field-group" style="text-align:center;">`;
-                html += `<select id="selVersion" data-bind="version" style="width:70%;font-size:2em;color:white;text-align-last:center;" onchange="firmware.gitReleaseSelected(document.getElementById('divGitInstall'));">`
-                for (let i = 0; i < rel.releases.length; i++) {
-                    if (rel.releases[i].hwVersions.length === 0 || rel.releases[i].hwVersions.indexOf(chip) >= 0)
-                        html += `<option style="text-align:left;font-size:.5em;color:black;" data-prerelease="${rel.releases[i].preRelease}" value="${rel.releases[i].version.name}">${rel.releases[i].name}${rel.releases[i].preRelease ? ' - Pre' : ''}</option>`
-                }
-                html += `</select><label for="selVersion">Select a version</label></div>`;
-                html += `<div class="button-container" id="divReleaseNotes" style="text-align:center;margin-top:-20px;display:none;"><button type="button" onclick="firmware.showReleaseNotes(document.getElementById('selVersion').value);" style="display:inline-block;width:auto;padding-left:20px;padding-right:20px;">Release Notes</button></div>`;
-                if (this.isMobile()) {
-                    html += `<div style="width:100%;color:red;text-align:center;font-weight:bold;"><span style="margin-top:7px;width:100%;background:yellow;padding:3px;display:inline-block;border-radius:5px;background:white;">WARNING<span></div>`;
-                    html += '<hr/><div style="font-size:14px;margin-bottom:10px;">This browser does not support automatic backups.  It is highly recommended that you back up your configuration using the backup button before proceeding.</div>';
-                }
-                else {
-                    html += '<hr/><div style="font-size:14px;margin-bottom:10px;">A backup file for your configuration will be downloaded to your browser.  If the firmware update process fails please restore this file using the restore button after going through the onboarding process.</div>'
-                }
-                html += `<hr></hr><div class="button-container" style="text-align:center;">`;
-                if (this.isMobile()) {
-                    html += `<button id="btnBackupCfg" type="button" style="display:inline-block;width:calc(80% + 7px);padding-left:20px;padding-right:20px;margin-right:4px;" onclick="firmware.backup();">Backup</button>`;
-                }
-                html += `<button id="btnUpdate" type="button" style="width:40%;padding-left:20px;padding-right:20px;display:inline-block;margin-right:7px;" onclick="firmware.installGitRelease(document.getElementById('divGitInstall'));">Update</button>`;
-                html += `<button id="btnClose" type="button" style="width:40%;padding-left:20px;padding-right:20px;display:inline-block;" onclick="document.getElementById('divGitInstall').remove();">Cancel</button>`;
-
-                html += `</div></div>`;
-
-                div.innerHTML = html;
-                document.getElementById('divContainer').appendChild(div);
-                this.gitReleaseSelected(div);
-            }
-        });
-        
-    }
-    gitReleaseSelected(div) {
-        let obj = ui.fromElement(div);
-        let divNotes = div.querySelector('#divReleaseNotes');
-        let divPre = div.querySelector('#divPrereleaseWarning');
-
-        let sel = div.querySelector('#selVersion');
-        if (sel && sel.selectedIndex !== -1 && makeBool(sel.options[sel.selectedIndex].getAttribute('data-prerelease'))) {
-            if (divPre) divPre.style.display = '';
-        }
-        else
-            if (divPre) divPre.style.display = 'none';
-
-        if (divNotes) {
-            if (!obj.version || obj.version === 'main' || obj.version === '') divNotes.style.display = 'none';
-            else divNotes.style.display = '';
-        }
-    }
-    async getReleaseInfo(tag) {
-        let overlay = ui.waitMessage(document.getElementById('divContainer'));
-        try {
-            let ret = {};
-            ret.resp = await fetch(`https://api.github.com/repos/rstrouse/espsomfy-rts/releases/tags/${tag}`);
-            if (ret.resp.ok)
-                ret.info = await ret.resp.json();
-            return ret;
-        }
-        catch (err) {
-            return { err: err };
-        }
-        finally { overlay.remove(); }
-    }
-    async showReleaseNotes(tagName) {
-        console.log(tagName);
-        let r = await this.getReleaseInfo(tagName);
-        console.log(r);
-        let fnToItem = (txt, tag) => {  }
-        if (r.resp.ok) {
-            // Convert this to html.
-            let lines = r.info.body.split('\r\n');
-            let ctx = { html: '', llvl: 0, lines: r.info.body.split('\r\n'), ndx: 0 };
-            ctx.toHead = function (txt) {
-                let num = txt.indexOf(' ');
-                return `<h${num}>${txt.substring(num).trim()}</h${num}>`;
-            };
-            ctx.toUL = function () {
-                let txt = this.lines[this.ndx++];
-                let tok = this.token(txt);
-                this.html += `<ul>${this.toLI(tok.txt)}`;
-                while (this.ndx < this.lines.length) {
-                    txt = this.lines[this.ndx];
-                    let t = this.token(txt);
-                    if (t.ch === '*') {
-                        if (t.indent !== tok.indent) this.toUL();
-                        else {
-                            this.html += this.toLI(t.txt);
-                            this.ndx++;
-                        }
-                    }
-                    else break;
-                }
-                this.html += '</ul>';
-            };
-            ctx.toLI = function (txt) { return `<li>${txt.trim()}</li>`; }
-            ctx.token = function (txt) {
-                let tok = { ch: '', indent: 0, txt:'' }
-                for (let i = 0; i < txt.length; i++) {
-                    if (txt[i] === ' ') tok.indent++;
-                    else {
-                        tok.ch = txt[i];
-                        let tmp = txt.substring(tok.indent);
-                        tok.txt = tmp.substring(tmp.indexOf(' '));
-                        break;
-                    }
-                }
-                return tok;
-            };
-            ctx.next = function () {
-                if (this.ndx >= this.lines.length) return false;
-                let tok = this.token(this.lines[this.ndx]);
-                switch (tok.ch) {
-                    case '#':
-                        this.html += this.toHead(this.lines[this.ndx]);
-                        this.ndx++;
-                        break;
-                    case '*':
-                        this.toUL();
-                        break;
-                    case '':
-                        this.ndx++;
-                        this.html += `<br/><div>${tok.txt}</div>`;
-                        break;
-                    default:
-                        this.ndx++;
-                        break;
-                }
-                return true;
-            };
-            while (ctx.next());
-            console.log(ctx);
-            ui.infoMessage(ctx.html);
-        }
     }
     updateFirmware() {
         let div = this.createFileUploader('/updateFirmware');
@@ -4800,4 +4416,120 @@ class Firmware {
     }
 }
 var firmware = new Firmware();
+
+
+var systemLog = {
+    autoRefresh: false,
+    interval: 10,
+    timer: null,
+    
+    loadSettings: function() {
+        var settings = localStorage.getItem('systemLogSettings');
+        if (settings) {
+            try {
+                settings = JSON.parse(settings);
+                this.autoRefresh = settings.autoRefresh;
+                this.interval = settings.interval;
+            } catch(e) { console.log(e); }
+        }
+        var cb = document.getElementById('cbAutoRefresh');
+        if(cb) cb.checked = this.autoRefresh;
+        var num = document.getElementById('numRefreshInterval');
+        if(num) num.value = this.interval;
+    },
+    
+    saveSettings: function() {
+        localStorage.setItem('systemLogSettings', JSON.stringify({
+            autoRefresh: this.autoRefresh,
+            interval: this.interval
+        }));
+    },
+    
+    toggleAutoRefresh: function() {
+        this.autoRefresh = document.getElementById('cbAutoRefresh').checked;
+        this.saveSettings();
+        if (this.autoRefresh) {
+            this.startAutoRefresh();
+        } else {
+            this.stopAutoRefresh();
+        }
+    },
+    
+    updateInterval: function() {
+        var val = parseInt(document.getElementById('numRefreshInterval').value);
+        if (isNaN(val) || val < 1) val = 1;
+        if (val > 600) val = 600;
+        this.interval = val;
+        this.saveSettings();
+        if (this.autoRefresh) {
+            this.stopAutoRefresh();
+            this.startAutoRefresh();
+        }
+    },
+    
+    startAutoRefresh: function() {
+        if (!this.autoRefresh) return;
+        this.stopAutoRefresh();
+        this.timer = setTimeout(function() {
+            systemLog.refresh();
+        }, this.interval * 1000);
+    },
+    
+    stopAutoRefresh: function() {
+        if (this.timer) {
+            clearTimeout(this.timer);
+            this.timer = null;
+        }
+    },
+
+    refresh: function() {
+        if(!document.getElementById('cbEnableWebLog').checked) {
+            document.getElementById('divLogContent').innerText = 'Web Log is disabled. Enable it in System > Options.';
+            return;
+        }
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function() {
+            if (this.readyState == 4 && this.status == 200) {
+                if (systemLog.originalContent !== this.responseText) {
+                    systemLog.originalContent = this.responseText;
+                    systemLog.filter();
+                }
+                systemLog.startAutoRefresh();
+            }
+        };
+        xhr.open('GET', '/log', true);
+        if(security.apiKey) xhr.setRequestHeader('apikey', security.apiKey);
+        xhr.send();
+    },
+    clear: function() {
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function() {
+            if (this.readyState == 4 && this.status == 200) {
+                systemLog.refresh();
+            }
+        };
+        xhr.open('DELETE', '/log', true);
+        if(security.apiKey) xhr.setRequestHeader('apikey', security.apiKey);
+        xhr.send();
+    },
+    filter: function() {
+        var filter = document.getElementById('txtLogFilter').value.toLowerCase();
+        var content = document.getElementById('divLogContent');
+        
+        if(systemLog.originalContent === null) systemLog.originalContent = content.innerText;
+        
+        var filtered = '';
+        if(systemLog.originalContent) {
+            var original = systemLog.originalContent.split('\n');
+            for(var i=0; i<original.length; i++) {
+                if(original[i].toLowerCase().indexOf(filter) > -1) {
+                    filtered += original[i] + '\n';
+                }
+            }
+        }
+        content.innerText = filtered;
+    },
+    originalContent: null
+};
+systemLog.loadSettings();
 

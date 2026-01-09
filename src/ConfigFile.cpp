@@ -695,7 +695,11 @@ bool ShadeConfigFile::readSettingsRecord() {
     this->readVarString(settings.hostname, sizeof(settings.hostname));
     this->readVarString(settings.NTP.ntpServer, sizeof(settings.NTP.ntpServer));
     this->readVarString(settings.NTP.posixZone, sizeof(settings.NTP.posixZone));
+    #ifdef ENABLE_SSDP
     settings.ssdpBroadcast = this->readBool(false);
+    #else
+    this->readBool(false); // Consume the bool even if not used to keep file pointer correct
+    #endif
     if(this->file.position() != startPos + this->header.settingsRecordSize) {
       Serial.println("Reading to end of settings record");
       this->seekChar(CFG_REC_END);
@@ -989,7 +993,11 @@ bool ShadeConfigFile::writeSettingsRecord() {
   this->writeVarString(settings.hostname);
   this->writeVarString(settings.NTP.ntpServer);
   this->writeVarString(settings.NTP.posixZone);
+  #ifdef ENABLE_SSDP
   this->writeBool(settings.ssdpBroadcast, CFG_REC_END);
+  #else
+  this->writeBool(true, CFG_REC_END); // Write default true to maintain file structure
+  #endif
   return true;
 }
 bool ShadeConfigFile::writeNetRecord() {

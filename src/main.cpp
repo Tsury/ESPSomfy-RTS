@@ -27,7 +27,10 @@ void setup() {
   Serial.println("Mounting File System...");
   if(LittleFS.begin()) Serial.println("File system mounted successfully");
   else Serial.println("Error mounting file system");
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, LOW);
   settings.begin();
+  webLog.setEnabled(settings.enableWebLog);
   if(WiFi.status() == WL_CONNECTED) WiFi.disconnect(true);
   delay(10);
   Serial.println();
@@ -72,7 +75,7 @@ void loop() {
   if(net.connected() || net.softAPOpened) {
     webServer.loop();
     esp_task_wdt_reset();
-    if(millis() - timing > 100) Serial.printf("Timing WebServer: %ldms\n", millis() - timing);
+    //if(millis() - timing > 100) Serial.printf("Timing WebServer: %ldms\n", millis() - timing);
     esp_task_wdt_reset();
     timing = millis();
     sockEmit.loop();
@@ -85,4 +88,26 @@ void loop() {
     ESP.restart();
   }
   esp_task_wdt_reset();
+  
+  // LED Blinking Logic for WiFi Status
+  static unsigned long lastBlink = 0;
+  static bool ledState = false;
+  static bool wasConnected = false;
+  
+  bool isConnected = (WiFi.status() == WL_CONNECTED);
+  
+  if(!isConnected) {
+      if(millis() - lastBlink > 500) {
+          lastBlink = millis();
+          ledState = !ledState;
+          digitalWrite(LED_BUILTIN, ledState ? LOW : HIGH);
+      }
+      wasConnected = false;
+  }
+  else {
+      if(!wasConnected) {
+          digitalWrite(LED_BUILTIN, HIGH); // Turn off once when connection is established
+          wasConnected = true;
+      }
+  }
 }

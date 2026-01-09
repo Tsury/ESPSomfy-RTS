@@ -16,7 +16,6 @@ class SomfyNetwork {
     bool _connecting = false;
   public:
     unsigned long lastWifiScan = 0;
-    bool ethStarted = false;
     bool wifiFallback = false;
     bool softAPOpened = false;
     bool openingSoftAP = false;

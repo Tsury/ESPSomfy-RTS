@@ -4,6 +4,7 @@
 #include <WebServer.h>
 #include <esp_chip_info.h>
 #include <esp_task_wdt.h>
+#include <driver/gpio.h>
 #include "Utils.h"
 #include "ConfigSettings.h"
 #include "Somfy.h"
@@ -41,6 +42,9 @@ int sort_asc(const void *cmp1, const void *cmp2) {
 }
 
 static int interruptPin = 0;
+static volatile bool noiseDetected = false;
+static volatile unsigned long noiseStart = 0;
+static volatile uint32_t noiseCount = 0;
 static uint8_t bit_length = 56;
 somfy_commands translateSomfyCommand(const String& string) {
     if (string.equalsIgnoreCase("My")) return somfy_commands::My;
@@ -4375,8 +4379,21 @@ void Transceiver::sendFrame(byte *frame, uint8_t sync, uint8_t bitLength) {
 }
 void RECEIVE_ATTR Transceiver::handleReceive() {
     static unsigned long last_time = 0;
-    const long time = micros();
+    const unsigned long time = micros();
     const unsigned int duration = time - last_time;
+    if(noiseDetected) return;
+    if(time - noiseStart > 10000) {
+      noiseStart = time;
+      noiseCount = 0;
+    }
+    noiseCount = noiseCount + 1;
+    if(noiseCount > 100) {
+      noiseDetected = true;
+      gpio_intr_disable((gpio_num_t)interruptPin);
+      somfy_rx.status = waiting_synchro;
+      noiseCount = 0;
+      return;
+    }
     if (duration < bitMin) {
         // The incoming bit is < 448us so it is probably a glitch so blow it off.
         // We need to ignore this bit.
@@ -4545,7 +4562,11 @@ void Transceiver::processFrequencyScan(bool received) {
       currRSSI = -100;
     }
     
-    if(millis() - lastScan > 100 && somfy_rx.status == waiting_synchro) {
+    if(millis() - lastScan > 100 && (somfy_rx.status == waiting_synchro || noiseDetected)) {
+      if(noiseDetected) {
+        noiseDetected = false;
+        gpio_intr_enable((gpio_num_t)interruptPin);
+      }
       lastScan = millis();
       this->emitFrequencyScan();
       currFreq += 0.01f;
@@ -5064,7 +5085,21 @@ bool Transceiver::begin() {
     rx_queue.init();
     return true;
 }
+static unsigned long ledOffTime = 0;
 void Transceiver::loop() {
+  if(ledOffTime > 0 && millis() > ledOffTime) {
+      digitalWrite(LED_BUILTIN, HIGH);
+      ledOffTime = 0;
+  }
+  if(noiseDetected && rxmode != 3) {
+      static unsigned long noiseResetTime = 0;
+      if(noiseResetTime == 0) noiseResetTime = millis();
+      if(millis() - noiseResetTime > 100) {
+          noiseDetected = false;
+          gpio_intr_enable((gpio_num_t)interruptPin);
+          noiseResetTime = 0;
+      }
+  }
   somfy_rx_t rx;
   if(rxmode == 3) {
     if(this->receive(&rx))
@@ -5121,6 +5156,8 @@ void Transceiver::beginTransmit() {
       pinMode(this->config.TXPin, OUTPUT);
       digitalWrite(this->config.TXPin, 0);
       ELECHOUSE_cc1101.SetTx();
+      digitalWrite(LED_BUILTIN, LOW);
+      ledOffTime = millis() + 250;
     }
 }
 void Transceiver::endTransmit() {

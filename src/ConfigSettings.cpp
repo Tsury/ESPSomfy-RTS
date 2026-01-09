@@ -199,8 +199,10 @@ bool ConfigSettings::load() {
   this->getAppVersion();
   pref.begin("CFG");
   pref.getString("hostname", this->hostname, sizeof(this->hostname));
+  #ifdef ENABLE_SSDP
   this->ssdpBroadcast = pref.getBool("ssdpBroadcast", true);
-  this->checkForUpdate = pref.getBool("checkForUpdate", true);
+  #endif
+  this->enableWebLog = pref.getBool("enableWebLog", false);
   this->connType = static_cast<conn_types_t>(pref.getChar("connType", 0x00));
   //Serial.printf("Preference GFG Free Entries: %d\n", pref.freeEntries());
   pref.end();
@@ -209,9 +211,11 @@ bool ConfigSettings::load() {
     this->connType = conn_types_t::wifi;
     pref.begin("WIFI");
     pref.getString("hostname", this->hostname, sizeof(this->hostname));
+    #ifdef ENABLE_SSDP
     this->ssdpBroadcast = pref.getBool("ssdpBroadcast", true);
-    pref.remove("hostname");
     pref.remove("ssdpBroadcast");
+    #endif
+    pref.remove("hostname");
     pref.end();
     this->save();    
   }
@@ -231,34 +235,42 @@ bool ConfigSettings::getAppVersion() {
 bool ConfigSettings::save() {
   pref.begin("CFG");
   pref.putString("hostname", this->hostname);
+  #ifdef ENABLE_SSDP
   pref.putBool("ssdpBroadcast", this->ssdpBroadcast);
+  #endif
+  pref.putBool("enableWebLog", this->enableWebLog);
   pref.putChar("connType", static_cast<uint8_t>(this->connType));
-  pref.putBool("checkForUpdate", this->checkForUpdate);
   pref.end();
   return true;
 }
 bool ConfigSettings::toJSON(JsonObject &obj) {
+  #ifdef ENABLE_SSDP
   obj["ssdpBroadcast"] = this->ssdpBroadcast;
+  #endif
+  obj["enableWebLog"] = this->enableWebLog;
   obj["hostname"] = this->hostname;
   obj["connType"] = static_cast<uint8_t>(this->connType);
   obj["chipModel"] = this->chipModel;
-  obj["checkForUpdate"] = this->checkForUpdate;
   return true;
 }
 void ConfigSettings::toJSON(JsonResponse &json) {
+  #ifdef ENABLE_SSDP
   json.addElem("ssdpBroadcast", this->ssdpBroadcast);
+  #endif
+  json.addElem("enableWebLog", this->enableWebLog);
   json.addElem("hostname", this->hostname);
   json.addElem("connType", static_cast<uint8_t>(this->connType));
   json.addElem("chipModel", this->chipModel);
-  json.addElem("checkForUpdate", this->checkForUpdate);
 }
 
 bool ConfigSettings::requiresAuth() { return this->Security.type != security_types::None; }
 bool ConfigSettings::fromJSON(JsonObject &obj) {
+  #ifdef ENABLE_SSDP
   if(!obj["ssdpBroadcast"].isNull()) this->ssdpBroadcast = obj["ssdpBroadcast"];
+  #endif
+  if(!obj["enableWebLog"].isNull()) this->enableWebLog = obj["enableWebLog"];
   if(!obj["hostname"].isNull()) this->parseValueString(obj, "hostname", this->hostname, sizeof(this->hostname));
   if(!obj["connType"].isNull()) this->connType = static_cast<conn_types_t>(obj["connType"].as<uint8_t>());
-  if(!obj["checkForUpdate"].isNull()) this->checkForUpdate = obj["checkForUpdate"];
   return true;
 }
 void ConfigSettings::print() {
@@ -275,7 +287,7 @@ uint16_t ConfigSettings::calcSettingsRecSize() {
     + strlen(this->NTP.ntpServer) + 3
     + strlen(this->NTP.posixZone) + 3
     + 6  // ssdpbroadcast
-    + 6; // updateCheck
+    + 6; // enableWebLog
 }
 uint16_t ConfigSettings::calcNetRecSize() {
   return 4 // connType

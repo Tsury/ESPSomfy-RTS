@@ -64,16 +64,13 @@ void SomfyNetwork::loop() {
   // 1. If we are in the middle of a connection process we need to simply bail after the connect method.  The
   //    connect method will take care of our target connection for us.
   // 2. Check to see what type of target connection we need.  
-  //    a. If this is an ethernet target then the connection needs to perform a fallback if applicable.
-  //    b. If this is a wifi target then we need to first check to see if the SSID is available.
-  //    c. If an SSID has not been set then we need to turn on the Soft AP.
-  // 3. If the Soft AP is open and the target is either wifi, ethernet, or ethernetpref then
+  //    a. If this is a wifi target then we need to first check to see if the SSID is available.
+  //    b. If an SSID has not been set then we need to turn on the Soft AP.
+  // 3. If the Soft AP is open and the target is wifi then
   //    we need to shut it down if there are no connections and the preferred connection is available.
-  //    a. Ethernet: Check for an active ethernet connection.  We cannot rely on linkup because the PHY will
-  //       report that the link is up when no IP address is being served.
-  //    b. WiFi: Perform synchronous scan for APs related to the SSID.  If the SSID can be found then perform
+  //    a. WiFi: Perform synchronous scan for APs related to the SSID.  If the SSID can be found then perform
   //       the connection process for the WiFi connection.
-  //    c. SoftAP: This condition retains the Soft AP because no other connection method is available.
+  //    b. SoftAP: This condition retains the Soft AP because no other connection method is available.
   conn_types_t ctype = this->preferredConnType();
   this->connect(ctype); // Connection timeout handled in connect function as well as the opening of the Soft AP if needed.
   if(this->connecting()) return; // If we are currently attempting to connect to something then we need to bail here.
@@ -81,7 +78,7 @@ void SomfyNetwork::loop() {
     if(settings.WIFI.hidden ||                                    // This user has elected to use a hidden AP.
       (this->connected() && !settings.WIFI.roaming) ||            // We are already connected and should not be roaming.
       (this->softAPOpened && WiFi.softAPgetStationNum() != 0) ||  // The Soft AP is open and a user is connected.
-      (ctype != conn_types_t::wifi)) {                            // The Ethernet link is up so we should ignore this scan.
+      (ctype != conn_types_t::wifi)) {                            // We are not in WiFi mode so we should ignore this scan.
       Serial.println("Cancelling WiFi STA Scan...");
       _apScanning = false;
       WiFi.scanDelete();
@@ -108,8 +105,9 @@ void SomfyNetwork::loop() {
     }
   }
   if(!this->connecting() && !settings.WIFI.hidden) {
-    if((this->softAPOpened && WiFi.softAPgetStationNum() == 0) ||
-      (!this->connected() && ctype == conn_types_t::wifi)) {
+    if((!this->softAPOpened || WiFi.softAPgetStationNum() == 0) && 
+      ((this->softAPOpened && WiFi.softAPgetStationNum() == 0) ||
+      (!this->connected() && ctype == conn_types_t::wifi))) {
       // If the Soft AP is opened and there are no clients connected then we need to scan for an AP.  If
       // our target exists we will exit out of the Soft AP and start that connection.  We are also
       // going to continuously scan when there is no connection and our preferred connection is wifi.
@@ -143,11 +141,13 @@ void SomfyNetwork::loop() {
   
   sockEmit.loop();
   mqtt.loop();
+  #ifdef ENABLE_SSDP
   if(settings.ssdpBroadcast && this->connected()) {
     if(!SSDP.isStarted) SSDP.begin();
     if(SSDP.isStarted) SSDP.loop();
   }
   else if(!settings.ssdpBroadcast && SSDP.isStarted) SSDP.end();
+  #endif
 }
 bool SomfyNetwork::changeAP(const uint8_t *bssid, const int32_t channel) {
   esp_task_wdt_reset(); // Make sure we do not reboot here.
@@ -284,10 +284,12 @@ void SomfyNetwork::setConnected(conn_types_t connType) {
     MDNS.addServiceTxt("espsomfy_rts", "tcp", "model", "ESPSomfyRTS");
     MDNS.addServiceTxt("espsomfy_rts", "tcp", "version", String(settings.fwVersion.name));
   }
+  #ifdef ENABLE_SSDP
   if(settings.ssdpBroadcast) {
     SSDP.begin();
   }
   else if(SSDP.isStarted) SSDP.end();
+  #endif
   this->emitSockets();
   settings.printAvailHeap();
   this->needsBroadcast = true;

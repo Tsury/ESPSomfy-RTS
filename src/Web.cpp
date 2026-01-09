@@ -74,12 +74,11 @@ void Web::handleDeserializationError(WebServer &server, DeserializationError &er
     }
 }
 bool Web::isAuthenticated(WebServer &server, bool cfg) {
-  Serial.println("Checking authentication");
   if(settings.Security.type == security_types::None) return true;
   else if(!cfg && (settings.Security.permissions & static_cast<uint8_t>(security_permissions::ConfigOnly)) == 0x01) return true;
   else if(server.hasHeader("apikey")) {
     // Api key was supplied.
-    Serial.println("Checking API Key...");
+    //Serial.println("Checking API Key...");
     char token[65];
     memset(token, 0x00, sizeof(token));
     this->createAPIToken(server.client().remoteIP(), token);
@@ -1009,6 +1008,29 @@ void Web::handleReboot(WebServer &server) {
     server.send(201, _encoding_json, "{\"status\":\"ERROR\",\"desc\":\"Invalid HTTP Method: \"}");
   }
 }
+void Web::handleLog(WebServer &server) {
+    webServer.sendCORSHeaders(server);
+    if(server.method() == HTTP_OPTIONS) { server.send(200, "OK"); return; }
+    
+    if(!this->isAuthenticated(server, true)) return;
+
+    if(server.method() == HTTP_DELETE) {
+        webLog.clear();
+        server.send(200, _encoding_json, "{\"success\":true}");
+        return;
+    }
+
+    server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server.send(200, "text/plain", "");
+    
+    webLog.lock();
+    const std::deque<String>& buf = webLog.getBuffer();
+    for(auto it = buf.rbegin(); it != buf.rend(); ++it) {
+        server.sendContent(*it + "\n");
+    }
+    webLog.unlock();
+    server.sendContent("");
+}
 void Web::begin() {
   Serial.println("Creating Web MicroServices...");
   server.enableCORS(true);
@@ -1035,6 +1057,7 @@ void Web::begin() {
   apiServer.on("/setSensor", []() { webServer.handleSetSensor(apiServer); });
   apiServer.on("/backup", []() { webServer.handleBackup(apiServer); });
   apiServer.on("/reboot", []() { webServer.handleReboot(apiServer); });
+  apiServer.on("/log", []() { webServer.handleLog(apiServer); });
   
   // Web Interface
   server.on("/tiltCommand", []() { webServer.handleTiltCommand(server); });
@@ -1045,6 +1068,7 @@ void Web::begin() {
   server.on("/setSensor", []() { webServer.handleSetSensor(server); });
   server.on("/upnp.xml", []() { SSDP.schema(server.client()); });
   server.on("/", []() { webServer.handleStreamFile(server, "/index.html", _encoding_html); });
+  server.on("/log", []() { webServer.handleLog(server); });
   server.on("/login", []() { webServer.handleLogin(server); });
   server.on("/loginContext", []() { webServer.handleLoginContext(server); });
   server.on("/shades.cfg", []() { webServer.handleStreamFile(server, "/shades.cfg", _encoding_text); });
@@ -2255,9 +2279,10 @@ void Web::begin() {
       HTTPMethod method = server.method();
       if (method == HTTP_POST || method == HTTP_PUT) {
         // Parse out all the inputs.
-        if (!obj["hostname"].isNull() || !obj["ssdpBroadcast"].isNull()) {
+        if (!obj["hostname"].isNull() || !obj["ssdpBroadcast"].isNull() || !obj["enableWebLog"].isNull()) {
           settings.fromJSON(obj);
           settings.save();
+          webLog.setEnabled(settings.enableWebLog);
           if(!obj["hostname"].isNull()) net.updateHostname();
         }
         if (!obj["ntpServer"].isNull() || !obj["ntpServer"].isNull()) {
@@ -2395,17 +2420,7 @@ void Web::begin() {
     settings.NTP.toJSON(resp);
     resp.endObject();
     resp.endResponse();
-    /*
-    JsonDocument doc;
-    JsonObject obj = doc.to<JsonObject>();
-    doc["fwVersion"] = settings.fwVersion.name;
-    settings.toJSON(obj);
-    //settings.Ethernet.toJSON(obj);
-    //settings.WIFI.toJSON(obj);
-    settings.NTP.toJSON(obj);
-    serializeJson(doc, g_content);
-    server.send(200, _encoding_json, g_content);
-    */
+    
     });
   server.on("/networksettings", []() {
     webServer.sendCORSHeaders(server);
@@ -2423,20 +2438,6 @@ void Web::begin() {
     resp.endObject();
     resp.endResponse();
     
-    /*
-    DynamicJsonDocument doc(2048);
-    JsonObject obj = doc.to<JsonObject>();
-    doc["fwVersion"] = settings.fwVersion.name;
-    settings.toJSON(obj);
-    JsonObject eth = obj.createNestedObject("ethernet");
-    settings.Ethernet.toJSON(eth);
-    JsonObject wifi = obj.createNestedObject("wifi");
-    settings.WIFI.toJSON(wifi);
-    JsonObject ip = obj.createNestedObject("ip");
-    settings.IP.toJSON(ip);
-    serializeJson(doc, g_content);
-    server.send(200, _encoding_json, g_content);
-    */
     });
   server.on("/connectmqtt", []() {
     if(server.method() == HTTP_OPTIONS) { server.send(200, "OK"); return; }

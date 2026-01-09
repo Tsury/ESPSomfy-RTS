@@ -134,13 +134,7 @@
                         <div style="position:relative;border:solid 1px silver;background-color:cornsilk;padding:2px;font-size:12px;box-shadow: 0 3px 5px rgba(0,0,0,0.19), 0 2px 2px rgba(0,0,0,0.23);float:right;border-radius:4px;margin-left:-4px;"><span id="spanNetworkStrength">---</span><span>dBm</span></div>
                     </div>
                 </div>
-                <div id="divEthernetStatus" style="margin-top:-10px;text-align:center;font-size:12px;display:none;">
-                    <div style="display:inline-block;vertical-align:middle;">
-                        <div><span style="text-align:right;display:inline-block;width:57px;color:#00bcd4">Status:</span><span id="spanEthernetStatus" style="padding-left:4px;display:inline-block;text-align:left;width:120px;">-------------</span></div>
-                        <div><span style="text-align:right;display:inline-block;width:57px;color:#00bcd4">Speed:</span><span id="spanEthernetSpeed" style="padding-left:4px;display:inline-block;text-align:left;width:120px;">--</span></div>
-                    </div>
-                </div>
-                <div class="tab-container"><span class="selected" data-grpid="divSystemSettings">System</span><span data-grpid="divNetworkSettings">Network</span><span data-grpid="divSomfySettings">Somfy</span><span data-grpid="divRadioSettings">Radio</span></div>
+                <div class="tab-container"><span class="selected" data-grpid="divSystemSettings">System</span><span data-grpid="divNetworkSettings">Network</span><span data-grpid="divSomfySettings">Somfy</span><span data-grpid="divRadioSettings">Radio</span><span data-grpid="divSystemLog">Log</span></div>
                 <div id="divSystemSettings" class="tab-content">
                     <div class="subtab-container"><span class="selected" data-grpid="divSystemOptions">Options</span><span data-grpid="divSecurityOptions">Security</span><span data-grpid="divFirmware">Firmware</span></div>
                     <div id="divSystemOptions" class="subtab-content">
@@ -156,13 +150,13 @@
                             <input id="fldNtptimesever" name="ntptimeserver" type="text" length=32 data-bind="general.ntpServer" placeholder="Time Server">
                             <label for="fldNtptimeserver">NTP Time Server</label>
                         </div>
-                        <div class="field-group" style="vertical-align:middle;">
+                        <div id="divSsdpBroadcast" class="field-group" style="vertical-align:middle; display:none;">
                             <input id="cbSsdpBroadcast" name="ssdpBroadcast" type="checkbox" data-bind="general.ssdpBroadcast" style="display:inline-block;" />
                             <label for="cbSsdpBroadcast" style="display:inline-block;cursor:pointer;">Broadcast uPnP over SSDP</label>
                         </div>
-                        <div class="field-group" style="margin-top:-12px;">
-                            <input id="cbCheckForUpdate" type="checkbox" data-bind="general.checkForUpdate" style="display:inline-block;" />
-                            <label for="cbCheckForUpdate" style="display:inline-block;cursor:pointer;">Auto Check for Updates</label>
+                        <div class="field-group" style="vertical-align:middle;">
+                            <input id="cbEnableWebLog" name="enableWebLog" type="checkbox" data-bind="general.enableWebLog" style="display:inline-block;" />
+                            <label for="cbEnableWebLog" style="display:inline-block;cursor:pointer;">Enable Web Log</label>
                         </div>
                         <div class="button-container">
                             <button id="btnSaveGeneral" type="button" onclick="general.setGeneral();">
@@ -249,9 +243,6 @@
                             </div>
                         </div>
                         <div class="button-container">
-                            <button id="btnUpdateGithub" type="button" onclick="firmware.updateGithub();">
-                                <i class="icss-github-o" style="font-size:1.7em;margin-top:-14px;margin-bottom:-10px;margin-right:7px;"></i><span>Github Update</span>
-                            </button>
                             <button id="btnUpdateFirmware" type="button" onclick="firmware.updateFirmware();">
                                 Update Firmware
                             </button>
@@ -275,14 +266,6 @@
                 <div id="divNetworkSettings" style="display:none;">
                     <div class="subtab-container"><span class="selected" data-grpid="divNetAdapter">Adapter</span><span data-grpid="divDHCP">DHCP/Static IP</span><span data-grpid="divMQTT">MQTT</span></div>
                     <div id="divNetAdapter" class="subtab-content">
-                        <div class="field-group" style="vertical-align:middle;color:#00bcd4;margin-top:-24px;">
-                            <input id="cbHardwired" name="hardwired" data-bind="ethernet.hardwired" type="checkbox" style="display:inline-block;" onclick="wifi.useEthernetClicked();" />
-                            <label for="cbHardwired" style="display:inline-block;cursor:pointer;">Use Ethernet</label>
-                            <div id="divFallbackWireless" style="display:inline-block;padding-left:7px;">
-                                <input id="cbFallbackWireless" name="fallbackwireless" data-bind="ethernet.wirelessFallback" type="checkbox" style="display:inline-block;" />
-                                <label for="cbFallbackWireless" style="display:inline-block;cursor:pointer;">Fallback to Wireless</label>
-                            </div>
-                        </div>
                         <div class="field-group" style="vertical-align:middle;color:#00bcd4;margin-top:-12px;margin-bottom:18px;">
                             <div id="divHiddenSSID" style="display:inline-block;">
                                 <input id="cbHiddenSSID" data-bind="wifi.hidden" type="checkbox" style="display:inline-block;" onclick="wifi.hiddenSSIDClicked();" />
@@ -308,39 +291,6 @@
                                 </div>
 
                             </form>
-                        </div>
-                        <div id="divEthernetMode" style="display:none;">
-                            <div class="field-group">
-                                <select id="selETHBoardType" name="ethBoardType" placeholder="Board Type" data-datatype="int" data-bind="ethernet.boardType" style="width:100%;" onchange="wifi.onETHBoardTypeChanged(this);"></select>
-                                <label for="selETHBoardType">Board Type</label>
-                            </div>
-                            <div id="divETHSettings">
-                                <div class="field-group" style="width:40%;margin-right:7px;display:inline-block;">
-                                    <select id="selETHPhyType" name="ethphytype" placeholder="PHY Type" data-datatype="int" data-bind="ethernet.phyType" style="width:100%;"></select>
-                                    <label for="selETHPhyType">PHY Chip Type</label>
-                                </div>
-                                <div class="field-group" style="width:20%;display:inline-block;margin-right:7px;">
-                                    <select id="selETHAddress" name="address" placeholder="Address" data-datatype="int" data-bind="ethernet.phyAddress" style="width:100%;"></select>
-                                    <label for="selETHAddress">Address</label>
-                                </div>
-                                <div class="field-group" style="width:30%;display:inline-block;margin-right:7px;">
-                                    <select id="selETHClkMode" name="clkmode" placeholder="Clock Mode" data-datatype="int" data-bind="ethernet.CLKMode" style="width:100%;"></select>
-                                    <label for="selETHClkMode">Clock Mode</label>
-                                </div>
-                                <div class="field-group" style="width:25%;display:inline-block;margin-right:7px;">
-                                    <select id="selETHPWRPin" name="pwr" placeholder="Power Pin" data-datatype="int" data-bind="ethernet.PWRPin" style="width:100%;"></select>
-                                    <label for="selETHPWRPin">Power Pin</label>
-                                </div>
-                                <div class="field-group" style="width:25%;display:inline-block;margin-right:7px;">
-                                    <select id="selETHMDCPin" name="mdc" placeholder="MDC Pin" data-datatype="int" data-bind="ethernet.MDCPin" style="width:100%;"></select>
-                                    <label for="selETHPMDCPin">MDC Pin</label>
-                                </div>
-                                <div class="field-group" style="width:25%;display:inline-block;margin-right:7px;">
-                                    <select id="selETHMDIOPin" name="mdio" placeholder="MDIO Pin" data-datatype="int" data-bind="ethernet.MDIOPin" style="width:100%;"></select>
-                                    <label for="selETHMDIOPin">MDIO Pin</label>
-                                </div>
-                                <hr />
-                            </div>
                         </div>
                         <div class="button-container">
                             <button id="btnSaveNetwork" type="button" onclick="wifi.saveNetwork();">
@@ -994,6 +944,24 @@
                         </div>
                     </div>
                 </div>
+                <div id="divSystemLog" style="display:none;">
+                    <div class="button-container" style="padding: 5px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                        <div style="display:flex; align-items: center; gap: 5px;">
+                            <input type="checkbox" id="cbAutoRefresh" onchange="systemLog.toggleAutoRefresh()" style="margin: 0;">
+                            <label for="cbAutoRefresh" style="margin: 0; white-space: nowrap;">Auto Refresh</label>
+                            <input type="number" id="numRefreshInterval" value="10" min="1" max="600" onchange="systemLog.updateInterval()" style="width: 50px; padding: 5px; height: 30px; box-sizing: border-box;">
+                            <span>s</span>
+                        </div>
+                        <div style="display:flex; align-items: center; gap: 10px;">
+                            <input type="text" id="txtLogFilter" placeholder="Filter..." onkeyup="systemLog.filter()" style="width: 200px; padding: 5px; height: 30px; box-sizing: border-box;">
+                            <button type="button" onclick="systemLog.refresh()" style="height: 30px; line-height: 1; padding: 0 15px;">Refresh</button>
+                            <button type="button" onclick="systemLog.clear()" style="height: 30px; line-height: 1; padding: 0 15px;">Clear</button>
+                        </div>
+                    </div>
+                    <div id="divLogContent" style="background-color: #f8f9fa; color: #333; font-family: Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace; padding: 10px; height: 400px; overflow-y: auto; white-space: pre-wrap; border: 1px solid #dee2e6; border-radius: 4px; font-size: 12px;">
+                        Loading...
+                    </div>
+                </div>
             </div>
             <div id="divHomePnl" style="position:relative;">
                 <hr />
@@ -1062,6 +1030,13 @@
                     switch (tab.getAttribute('data-grpid')) {
                         case 'divNetworkSettings':
                             wifi.loadNetwork();
+                            break;
+                        case 'divSystemLog':
+                            systemLog.refresh();
+                            systemLog.startAutoRefresh();
+                            break;
+                        default:
+                            systemLog.stopAutoRefresh();
                             break;
                     }
                     let grp = document.getElementById(tab.getAttribute('data-grpid'));
